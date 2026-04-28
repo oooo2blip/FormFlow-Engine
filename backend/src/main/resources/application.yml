@@ -3,7 +3,7 @@ server:
 
 spring:
   application:
-    name: FormFlow-Engine
+    name: formflow-engine
   
   datasource:
     url: jdbc:postgresql://localhost:5432/formflow
@@ -22,11 +22,11 @@ spring:
   
   servlet:
     multipart:
-      max-file-size: 10MB
+      max-file-size: 50MB
       max-request-size: 50MB
 
 jwt:
-  secret: formflow-engine-secret-key-must-be-at-least-256-bits-long
+  secret: FormFlowSecretKeyForJwtTokenGeneration2024VeryLongSecretKey
   expiration: 86400000
 
 logging:
