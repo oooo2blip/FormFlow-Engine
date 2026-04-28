@@ -34,4 +34,22 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     @EntityGraph(attributePaths = {"roles", "department"})
     Page<User> findAll(Pageable pageable);
+
+    @EntityGraph(attributePaths = {"roles", "department"})
+    @Query("SELECT DISTINCT u FROM User u LEFT JOIN u.roles r WHERE " +
+           "(:keyword IS NULL OR :keyword = '' OR u.username LIKE %:keyword% OR u.realName LIKE %:keyword%)")
+    Page<User> findByKeyword(@Param("keyword") String keyword, Pageable pageable);
+
+    @EntityGraph(attributePaths = {"roles", "department"})
+    @Query("SELECT DISTINCT u FROM User u JOIN u.roles r WHERE " +
+           "(:roleType IS NULL OR :roleType = '' OR r.roleType = :roleType)")
+    Page<User> findByRoleType(@Param("roleType") String roleType, Pageable pageable);
+
+    @EntityGraph(attributePaths = {"roles", "department"})
+    @Query("SELECT DISTINCT u FROM User u JOIN u.roles r WHERE " +
+           "(:keyword IS NULL OR :keyword = '' OR u.username LIKE %:keyword% OR u.realName LIKE %:keyword%) AND " +
+           "(:roleType IS NULL OR :roleType = '' OR r.roleType = :roleType)")
+    Page<User> findByKeywordAndRoleType(@Param("keyword") String keyword, 
+                                          @Param("roleType") String roleType, 
+                                          Pageable pageable);
 }
