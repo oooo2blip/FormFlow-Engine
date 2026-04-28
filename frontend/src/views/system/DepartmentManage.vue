@@ -23,6 +23,7 @@
             highlight-current
             :default-expand-all="true"
             @node-click="handleNodeClick"
+            v-loading="loading"
           >
             <template #default="{ node, data }">
               <div class="flex items-center justify-between w-full pr-2">
@@ -95,7 +96,7 @@
             <el-descriptions :column="2" border>
               <el-descriptions-item label="部门名称">{{ selectedDept.name }}</el-descriptions-item>
               <el-descriptions-item label="部门编码">{{ selectedDept.code }}</el-descriptions-item>
-              <el-descriptions-item label="上级部门">{{ selectedDept.parentName || '无（根部门）' }}</el-descriptions-item>
+              <el-descriptions-item label="上级部门">{{ selectedDept.parent?.name || selectedDept.parentName || '无（根部门）' }}</el-descriptions-item>
               <el-descriptions-item label="排序">{{ selectedDept.sortOrder }}</el-descriptions-item>
               <el-descriptions-item label="状态">
                 <el-tag :type="selectedDept.isActive ? 'success' : 'danger'">
@@ -133,7 +134,7 @@
             <el-empty v-else description="暂无子部门" :image-size="60" />
             
             <el-divider content-position="left">部门人员</el-divider>
-            <el-table :data="deptUsers" style="width: 100%" v-if="deptUsers.length">
+            <el-table :data="deptUsers" style="width: 100%" v-if="deptUsers.length" v-loading="loadingUsers">
               <el-table-column prop="username" label="用户名" width="150" />
               <el-table-column prop="realName" label="姓名" width="120" />
               <el-table-column prop="email" label="邮箱" />
@@ -143,11 +144,11 @@
                   <el-tag
                     v-for="role in row.roles"
                     :key="role"
-                    :type="role === 'ROLE_ADMIN' ? 'danger' : role === 'ROLE_APPROVER' ? 'warning' : 'info'"
+                    :type="getRoleTagType(role)"
                     size="small"
                     class="mr-1"
                   >
-                    {{ role === 'ROLE_ADMIN' ? '管理员' : role === 'ROLE_APPROVER' ? '审批人' : '普通用户' }}
+                    {{ getRoleText(role) }}
                   </el-tag>
                 </template>
               </el-table-column>
@@ -175,7 +176,7 @@
         </el-form-item>
         
         <el-form-item label="部门编码" prop="code">
-          <el-input v-model="deptForm.code" placeholder="请输入部门编码（英文）" />
+          <el-input v-model="deptForm.code" placeholder="请输入部门编码（英文）" :disabled="isEdit" />
         </el-form-item>
         
         <el-form-item label="上级部门" prop="parentId">
@@ -199,7 +200,7 @@
           <span class="text-xs text-gray-500 ml-2">数字越小越靠前</span>
         </el-form-item>
         
-        <el-form-item label="状态" prop="isActive">
+        <el-form-item label="状态" prop="isActive" v-if="isEdit">
           <el-switch
             v-model="deptForm.isActive"
             active-text="正常"
@@ -219,7 +220,7 @@
       
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="handleSubmit">确定</el-button>
+        <el-button type="primary" @click="handleSubmit" :loading="submitting">确定</el-button>
       </template>
     </el-dialog>
   </div>
@@ -230,13 +231,18 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import type { FormInstance, FormRules } from 'element-plus'
 import { ElMessage, ElMessageBox, ElTree } from 'element-plus'
 import { Plus, Edit, Delete, OfficeBuilding, Folder } from '@element-plus/icons-vue'
-import type { Department, User } from '@/types'
+import type { Department, User, ApiResponse } from '@/types'
+import { departmentApi } from '@/api/department'
+import { userApi } from '@/api/user'
 import { cloneDeep } from 'lodash-es'
 import dayjs from 'dayjs'
 
 const treeRef = ref<InstanceType<typeof ElTree>>()
 const deptFormRef = ref<FormInstance>()
 
+const loading = ref(false)
+const submitting = ref(false)
+const loadingUsers = ref(false)
 const dialogVisible = ref(false)
 const isEdit = ref(false)
 const selectedDept = ref<Department | null>(null)
@@ -287,109 +293,65 @@ const formatDate = (date: string) => {
   return dayjs(date).format('YYYY-MM-DD HH:mm:ss')
 }
 
-const loadDepartments = () => {
-  departmentTree.value = [
-    {
-      id: 1,
-      name: '总公司',
-      code: 'HQ',
-      description: '公司总部',
-      sortOrder: 0,
-      isActive: true,
-      createdAt: '2024-04-01T00:00:00',
-      children: [
-        {
-          id: 2,
-          name: '技术部',
-          code: 'TECH',
-          description: '负责技术研发',
-          parentId: 1,
-          parentName: '总公司',
-          sortOrder: 1,
-          isActive: true,
-          createdAt: '2024-04-01T00:00:00',
-          children: [
-            {
-              id: 5,
-              name: '前端组',
-              code: 'FE',
-              description: '前端开发',
-              parentId: 2,
-              parentName: '技术部',
-              sortOrder: 1,
-              isActive: true,
-              createdAt: '2024-04-02T00:00:00'
-            },
-            {
-              id: 6,
-              name: '后端组',
-              code: 'BE',
-              description: '后端开发',
-              parentId: 2,
-              parentName: '技术部',
-              sortOrder: 2,
-              isActive: true,
-              createdAt: '2024-04-02T00:00:00'
-            }
-          ]
-        },
-        {
-          id: 3,
-          name: '财务部',
-          code: 'FINANCE',
-          description: '负责财务管理',
-          parentId: 1,
-          parentName: '总公司',
-          sortOrder: 2,
-          isActive: true,
-          createdAt: '2024-04-01T00:00:00'
-        },
-        {
-          id: 4,
-          name: '人事部',
-          code: 'HR',
-          description: '负责人力资源',
-          parentId: 1,
-          parentName: '总公司',
-          sortOrder: 3,
-          isActive: true,
-          createdAt: '2024-04-01T00:00:00'
-        }
-      ]
-    }
-  ]
+const getRoleTagType = (role: string): string => {
+  const map: Record<string, string> = {
+    ROLE_ADMIN: 'danger',
+    ROLE_APPROVER: 'warning',
+    ROLE_USER: 'info'
+  }
+  return map[role] || 'info'
 }
 
-const loadDeptUsers = (deptId: number) => {
-  const mockUsers: User[] = [
-    {
-      id: 2,
-      username: 'approver',
-      realName: '张主管',
-      email: 'zhangzg@example.com',
-      phone: '13800138001',
-      departmentId: 2,
-      roles: ['ROLE_APPROVER', 'ROLE_USER'],
-      isActive: true
-    },
-    {
-      id: 3,
-      username: 'user',
-      realName: '李员工',
-      email: 'liyg@example.com',
-      phone: '13800138002',
-      departmentId: 2,
-      roles: ['ROLE_USER'],
-      isActive: true
+const getRoleText = (role: string): string => {
+  const map: Record<string, string> = {
+    ROLE_ADMIN: '管理员',
+    ROLE_APPROVER: '审批人',
+    ROLE_USER: '普通用户'
+  }
+  return map[role] || role
+}
+
+const handleApiError = (response: ApiResponse<any>): boolean => {
+  if (!response.success) {
+    ElMessage.error(response.message || '操作失败')
+    return false
+  }
+  return true
+}
+
+const loadDepartments = async () => {
+  loading.value = true
+  try {
+    const result = await departmentApi.getTree()
+    if (handleApiError(result) && result.data) {
+      departmentTree.value = result.data
     }
-  ]
-  
-  deptUsers.value = mockUsers.filter(u => u.departmentId === deptId)
+  } catch (error) {
+    console.error('加载部门树失败:', error)
+    ElMessage.error('加载部门树失败')
+  } finally {
+    loading.value = false
+  }
+}
+
+const loadDeptUsers = async (deptId: number) => {
+  loadingUsers.value = true
+  try {
+    const result = await userApi.getByDepartment(deptId)
+    if (handleApiError(result) && result.data) {
+      deptUsers.value = result.data
+    }
+  } catch (error) {
+    console.error('加载部门用户失败:', error)
+    ElMessage.error('加载部门用户失败')
+  } finally {
+    loadingUsers.value = false
+  }
 }
 
 const handleNodeClick = (data: Department) => {
   selectedDept.value = data
-  loadDeptUsers(data.id)
+  loadDeptUsers(data.id!)
 }
 
 const resetForm = () => {
@@ -434,59 +396,62 @@ const handleEdit = (dept: Department) => {
   dialogVisible.value = true
 }
 
-const handleToggleStatus = (dept: Department) => {
+const handleToggleStatus = async (dept: Department) => {
   const action = dept.isActive ? '禁用' : '启用'
-  ElMessageBox.confirm(`确定要${action}部门 "${dept.name}" 吗？`, '提示', {
-    confirmButtonText: '确定',
-    cancelButtonText: '取消',
-    type: 'warning'
-  }).then(() => {
-    dept.isActive = !dept.isActive
-    if (dept.children) {
-      const toggleChildren = (items: Department[]) => {
-        items.forEach(item => {
-          item.isActive = dept.isActive
-          if (item.children) toggleChildren(item.children)
-        })
-      }
-      toggleChildren(dept.children)
+  try {
+    await ElMessageBox.confirm(`确定要${action}部门 "${dept.name}" 吗？`, '提示', {
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+      type: 'warning'
+    })
+    
+    let result
+    if (dept.isActive) {
+      result = await departmentApi.disable(dept.id!)
+    } else {
+      result = await departmentApi.enable(dept.id!)
     }
-    ElMessage.success(`${action}成功`)
-  }).catch(() => {})
+    
+    if (handleApiError(result)) {
+      dept.isActive = !dept.isActive
+      if (selectedDept.value?.id === dept.id) {
+        selectedDept.value.isActive = dept.isActive
+      }
+      ElMessage.success(`${action}成功`)
+    }
+  } catch (error: any) {
+    if (error !== 'cancel') {
+      console.error('操作失败:', error)
+    }
+  }
 }
 
-const handleDelete = (dept: Department) => {
+const handleDelete = async (dept: Department) => {
   if (dept.children?.length) {
     ElMessage.warning('该部门下有子部门，无法删除')
     return
   }
   
-  ElMessageBox.confirm(`确定要删除部门 "${dept.name}" 吗？`, '警告', {
-    confirmButtonText: '确定',
-    cancelButtonText: '取消',
-    type: 'warning'
-  }).then(() => {
-    const deleteFromTree = (items: Department[]): boolean => {
-      for (let i = 0; i < items.length; i++) {
-        if (items[i].id === dept.id) {
-          items.splice(i, 1)
-          return true
-        }
-        if (items[i].children && deleteFromTree(items[i].children)) {
-          return true
-        }
+  try {
+    await ElMessageBox.confirm(`确定要删除部门 "${dept.name}" 吗？`, '警告', {
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+      type: 'warning'
+    })
+    
+    const result = await departmentApi.delete(dept.id!)
+    if (handleApiError(result)) {
+      await loadDepartments()
+      if (selectedDept.value?.id === dept.id) {
+        selectedDept.value = null
       }
-      return false
+      ElMessage.success('删除成功')
     }
-    
-    deleteFromTree(departmentTree.value)
-    
-    if (selectedDept.value?.id === dept.id) {
-      selectedDept.value = null
+  } catch (error: any) {
+    if (error !== 'cancel') {
+      console.error('删除失败:', error)
     }
-    
-    ElMessage.success('删除成功')
-  }).catch(() => {})
+  }
 }
 
 const handleSubmit = async () => {
@@ -494,63 +459,47 @@ const handleSubmit = async () => {
   
   await deptFormRef.value.validate(async (valid) => {
     if (valid) {
-      if (isEdit.value && deptForm.id) {
-        const updateInTree = (items: Department[]): boolean => {
-          for (const item of items) {
-            if (item.id === deptForm.id) {
-              item.name = deptForm.name
-              item.code = deptForm.code
-              item.sortOrder = deptForm.sortOrder
-              item.isActive = deptForm.isActive
-              item.description = deptForm.description
-              if (selectedDept.value?.id === deptForm.id) {
-                selectedDept.value = { ...item }
-              }
-              return true
+      submitting.value = true
+      try {
+        if (isEdit.value && deptForm.id) {
+          const result = await departmentApi.update(deptForm.id, {
+            name: deptForm.name,
+            description: deptForm.description,
+            parentId: deptForm.parentId || undefined,
+            sortOrder: deptForm.sortOrder
+          })
+          
+          if (handleApiError(result)) {
+            await loadDepartments()
+            if (selectedDept.value?.id === deptForm.id) {
+              selectedDept.value.name = deptForm.name
+              selectedDept.value.description = deptForm.description
+              selectedDept.value.sortOrder = deptForm.sortOrder
             }
-            if (item.children && updateInTree(item.children)) {
-              return true
-            }
+            ElMessage.success('更新成功')
+            dialogVisible.value = false
           }
-          return false
-        }
-        
-        updateInTree(departmentTree.value)
-        ElMessage.success('更新成功')
-      } else {
-        const newDept: Department = {
-          id: Date.now(),
-          name: deptForm.name,
-          code: deptForm.code,
-          sortOrder: deptForm.sortOrder,
-          isActive: deptForm.isActive,
-          description: deptForm.description,
-          createdAt: dayjs().toISOString()
-        }
-        
-        if (deptForm.parentId) {
-          const addToTree = (items: Department[]): boolean => {
-            for (const item of items) {
-              if (item.id === deptForm.parentId) {
-                if (!item.children) item.children = []
-                item.children.push(newDept)
-                return true
-              }
-              if (item.children && addToTree(item.children)) {
-                return true
-              }
-            }
-            return false
-          }
-          addToTree(departmentTree.value)
         } else {
-          departmentTree.value.push(newDept)
+          const result = await departmentApi.create({
+            name: deptForm.name,
+            code: deptForm.code,
+            description: deptForm.description,
+            parentId: deptForm.parentId || undefined,
+            sortOrder: deptForm.sortOrder
+          })
+          
+          if (handleApiError(result) && result.data) {
+            await loadDepartments()
+            ElMessage.success('创建成功')
+            dialogVisible.value = false
+          }
         }
-        
-        ElMessage.success('创建成功')
+      } catch (error) {
+        console.error('提交失败:', error)
+        ElMessage.error('提交失败')
+      } finally {
+        submitting.value = false
       }
-      
-      dialogVisible.value = false
     }
   })
 }

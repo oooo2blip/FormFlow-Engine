@@ -19,10 +19,10 @@
               clearable
               style="width: 200px"
               @clear="loadUsers"
-              @keyup.enter="searchUsers"
+              @keyup.enter="loadUsers"
             >
               <template #append>
-                <el-button :icon="Search" @click="searchUsers" />
+                <el-button :icon="Search" @click="loadUsers" />
               </template>
             </el-input>
             <el-select
@@ -30,7 +30,7 @@
               placeholder="角色筛选"
               clearable
               style="width: 120px"
-              @change="searchUsers"
+              @change="loadUsers"
             >
               <el-option label="管理员" value="ROLE_ADMIN" />
               <el-option label="审批人" value="ROLE_APPROVER" />
@@ -40,12 +40,16 @@
         </div>
       </template>
       
-      <el-table :data="filteredUsers" style="width: 100%" v-loading="loading">
+      <el-table :data="displayUsers" style="width: 100%" v-loading="loading">
         <el-table-column prop="username" label="用户名" width="150" />
         <el-table-column prop="realName" label="姓名" width="120" />
         <el-table-column prop="email" label="邮箱" width="200" />
         <el-table-column prop="phone" label="手机号" width="130" />
-        <el-table-column prop="departmentName" label="部门" width="150" />
+        <el-table-column prop="departmentName" label="部门" width="150">
+          <template #default="{ row }">
+            {{ row.department?.name || row.departmentName || '-' }}
+          </template>
+        </el-table-column>
         <el-table-column prop="roles" label="角色" width="180">
           <template #default="{ row }">
             <el-tag
@@ -169,7 +173,7 @@
       
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="handleSubmit">确定</el-button>
+        <el-button type="primary" @click="handleSubmit" :loading="submitting">确定</el-button>
       </template>
     </el-dialog>
   </div>
@@ -180,10 +184,13 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import type { FormInstance, FormRules } from 'element-plus'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Search } from '@element-plus/icons-vue'
-import type { User, Department } from '@/types'
+import type { User, Department, ApiResponse } from '@/types'
+import { userApi } from '@/api/user'
+import { departmentApi } from '@/api/department'
 import dayjs from 'dayjs'
 
 const loading = ref(false)
+const submitting = ref(false)
 const dialogVisible = ref(false)
 const isEdit = ref(false)
 const searchKeyword = ref('')
@@ -238,12 +245,12 @@ const userRules: FormRules = {
   ]
 }
 
-const filteredUsers = computed(() => {
+const displayUsers = computed(() => {
   let result = users.value
   
   if (searchKeyword.value) {
     result = result.filter(u => 
-      u.username.includes(searchKeyword.value) ||
+      u.username?.includes(searchKeyword.value) ||
       u.realName?.includes(searchKeyword.value)
     )
   }
@@ -278,107 +285,49 @@ const getRoleText = (role: string): string => {
   return map[role] || role
 }
 
-const loadUsers = () => {
+const handleApiError = (response: ApiResponse<any>): boolean => {
+  if (!response.success) {
+    ElMessage.error(response.message || '操作失败')
+    return false
+  }
+  return true
+}
+
+const loadUsers = async () => {
   loading.value = true
-  
-  users.value = [
-    {
-      id: 1,
-      username: 'admin',
-      realName: '系统管理员',
-      email: 'admin@example.com',
-      phone: '13800138000',
-      roles: ['ROLE_ADMIN', 'ROLE_USER'],
-      isActive: true,
-      createdAt: '2024-04-01T00:00:00'
-    },
-    {
-      id: 2,
-      username: 'approver',
-      realName: '张主管',
-      email: 'zhangzg@example.com',
-      phone: '13800138001',
-      departmentId: 2,
-      departmentName: '技术部',
-      roles: ['ROLE_APPROVER', 'ROLE_USER'],
-      isActive: true,
-      createdAt: '2024-04-05T10:30:00'
-    },
-    {
-      id: 3,
-      username: 'user',
-      realName: '李员工',
-      email: 'liyg@example.com',
-      phone: '13800138002',
-      departmentId: 2,
-      departmentName: '技术部',
-      roles: ['ROLE_USER'],
-      isActive: true,
-      createdAt: '2024-04-10T09:00:00'
-    },
-    {
-      id: 4,
-      username: 'user2',
-      realName: '王员工',
-      email: 'wangyg@example.com',
-      phone: '13800138003',
-      departmentId: 3,
-      departmentName: '财务部',
-      roles: ['ROLE_USER', 'ROLE_APPROVER'],
-      isActive: true,
-      createdAt: '2024-04-12T14:20:00'
-    },
-    {
-      id: 5,
-      username: 'disabled',
-      realName: '已禁用用户',
-      email: 'disabled@example.com',
-      phone: '13800138004',
-      departmentId: 4,
-      departmentName: '人事部',
-      roles: ['ROLE_USER'],
-      isActive: false,
-      createdAt: '2024-04-15T16:45:00'
+  try {
+    const result = await userApi.getList({
+      keyword: searchKeyword.value || undefined,
+      role: searchRole.value || undefined
+    })
+    
+    if (handleApiError(result) && result.data) {
+      users.value = result.data
+      total.value = result.data.length
     }
-  ]
-  
-  total.value = users.value.length
-  loading.value = false
+  } catch (error) {
+    console.error('加载用户列表失败:', error)
+    ElMessage.error('加载用户列表失败')
+  } finally {
+    loading.value = false
+  }
 }
 
-const loadDepartments = () => {
-  departmentTree.value = [
-    {
-      id: 1,
-      name: '总公司',
-      code: 'HQ',
-      children: [
-        {
-          id: 2,
-          name: '技术部',
-          code: 'TECH'
-        },
-        {
-          id: 3,
-          name: '财务部',
-          code: 'FINANCE'
-        },
-        {
-          id: 4,
-          name: '人事部',
-          code: 'HR'
-        }
-      ]
+const loadDepartments = async () => {
+  try {
+    const result = await departmentApi.getTree()
+    if (handleApiError(result) && result.data) {
+      departmentTree.value = result.data
     }
-  ]
-}
-
-const searchUsers = () => {
+  } catch (error) {
+    console.error('加载部门树失败:', error)
+  }
 }
 
 const handleCreate = () => {
   isEdit.value = false
   resetForm()
+  userForm.roles = ['ROLE_USER']
   dialogVisible.value = true
 }
 
@@ -387,54 +336,88 @@ const handleEdit = (row: User) => {
   resetForm()
   
   userForm.id = row.id
-  userForm.username = row.username
+  userForm.username = row.username || ''
   userForm.realName = row.realName || ''
   userForm.email = row.email || ''
   userForm.phone = row.phone || ''
   userForm.departmentId = row.departmentId || null
-  userForm.roles = [...row.roles]
+  userForm.roles = [...(row.roles || [])]
   
   dialogVisible.value = true
 }
 
-const handleResetPassword = (row: User) => {
-  ElMessageBox.confirm(
-    `确定要重置用户 "${row.username}" 的密码吗？\n重置后密码为：123456`,
-    '重置密码',
-    {
+const handleResetPassword = async (row: User) => {
+  try {
+    await ElMessageBox.confirm(
+      `确定要重置用户 "${row.username}" 的密码吗？\n重置后密码为：123456`,
+      '重置密码',
+      {
+        confirmButtonText: '确定',
+        cancelButtonText: '取消',
+        type: 'warning'
+      }
+    )
+    
+    const result = await userApi.resetPassword(row.id!)
+    if (handleApiError(result)) {
+      ElMessage.success('密码重置成功')
+    }
+  } catch (error: any) {
+    if (error !== 'cancel') {
+      console.error('重置密码失败:', error)
+    }
+  }
+}
+
+const handleToggleStatus = async (row: User) => {
+  const action = row.isActive ? '禁用' : '启用'
+  try {
+    await ElMessageBox.confirm(`确定要${action}用户 "${row.username}" 吗？`, '提示', {
       confirmButtonText: '确定',
       cancelButtonText: '取消',
       type: 'warning'
+    })
+    
+    let result
+    if (row.isActive) {
+      result = await userApi.disable(row.id!)
+    } else {
+      result = await userApi.enable(row.id!)
     }
-  ).then(() => {
-    ElMessage.success('密码重置成功')
-  }).catch(() => {})
+    
+    if (handleApiError(result)) {
+      row.isActive = !row.isActive
+      ElMessage.success(`${action}成功`)
+    }
+  } catch (error: any) {
+    if (error !== 'cancel') {
+      console.error('操作失败:', error)
+    }
+  }
 }
 
-const handleToggleStatus = (row: User) => {
-  const action = row.isActive ? '禁用' : '启用'
-  ElMessageBox.confirm(`确定要${action}用户 "${row.username}" 吗？`, '提示', {
-    confirmButtonText: '确定',
-    cancelButtonText: '取消',
-    type: 'warning'
-  }).then(() => {
-    row.isActive = !row.isActive
-    ElMessage.success(`${action}成功`)
-  }).catch(() => {})
-}
-
-const handleDelete = (row: User) => {
-  ElMessageBox.confirm(`确定要删除用户 "${row.username}" 吗？删除后无法恢复。`, '警告', {
-    confirmButtonText: '确定',
-    cancelButtonText: '取消',
-    type: 'warning'
-  }).then(() => {
-    const index = users.value.findIndex(u => u.id === row.id)
-    if (index > -1) {
-      users.value.splice(index, 1)
+const handleDelete = async (row: User) => {
+  try {
+    await ElMessageBox.confirm(`确定要删除用户 "${row.username}" 吗？删除后无法恢复。`, '警告', {
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+      type: 'warning'
+    })
+    
+    const result = await userApi.delete(row.id!)
+    if (handleApiError(result)) {
+      const index = users.value.findIndex(u => u.id === row.id)
+      if (index > -1) {
+        users.value.splice(index, 1)
+        total.value--
+      }
+      ElMessage.success('删除成功')
     }
-    ElMessage.success('删除成功')
-  }).catch(() => {})
+  } catch (error: any) {
+    if (error !== 'cancel') {
+      console.error('删除失败:', error)
+    }
+  }
 }
 
 const handleSubmit = async () => {
@@ -442,35 +425,56 @@ const handleSubmit = async () => {
   
   await userFormRef.value.validate(async (valid) => {
     if (valid) {
-      if (isEdit.value) {
-        const index = users.value.findIndex(u => u.id === userForm.id)
-        if (index > -1) {
-          users.value[index] = {
-            ...users.value[index],
+      submitting.value = true
+      try {
+        if (isEdit.value) {
+          const result = await userApi.update(userForm.id!, {
             realName: userForm.realName,
             email: userForm.email,
             phone: userForm.phone,
             departmentId: userForm.departmentId || undefined,
             roles: userForm.roles
+          })
+          
+          if (handleApiError(result)) {
+            const index = users.value.findIndex(u => u.id === userForm.id)
+            if (index > -1) {
+              users.value[index] = {
+                ...users.value[index],
+                realName: userForm.realName,
+                email: userForm.email,
+                phone: userForm.phone,
+                departmentId: userForm.departmentId || undefined,
+                roles: userForm.roles
+              }
+            }
+            ElMessage.success('更新成功')
+            dialogVisible.value = false
+          }
+        } else {
+          const result = await userApi.create({
+            username: userForm.username,
+            password: userForm.password,
+            realName: userForm.realName,
+            email: userForm.email,
+            phone: userForm.phone,
+            departmentId: userForm.departmentId || undefined,
+            roles: userForm.roles
+          })
+          
+          if (handleApiError(result) && result.data) {
+            users.value.unshift(result.data)
+            total.value++
+            ElMessage.success('创建成功')
+            dialogVisible.value = false
           }
         }
-        ElMessage.success('更新成功')
-      } else {
-        const newUser: User = {
-          id: users.value.length + 1,
-          username: userForm.username,
-          realName: userForm.realName,
-          email: userForm.email,
-          phone: userForm.phone,
-          departmentId: userForm.departmentId || undefined,
-          roles: userForm.roles,
-          isActive: true,
-          createdAt: dayjs().toISOString()
-        }
-        users.value.unshift(newUser)
-        ElMessage.success('创建成功')
+      } catch (error) {
+        console.error('提交失败:', error)
+        ElMessage.error('提交失败')
+      } finally {
+        submitting.value = false
       }
-      dialogVisible.value = false
     }
   })
 }
@@ -484,7 +488,7 @@ const resetForm = () => {
   userForm.email = ''
   userForm.phone = ''
   userForm.departmentId = null
-  userForm.roles = ['ROLE_USER']
+  userForm.roles = []
   
   userFormRef.value?.resetFields()
 }
