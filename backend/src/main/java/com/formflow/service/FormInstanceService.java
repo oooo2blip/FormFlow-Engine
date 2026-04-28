@@ -166,6 +166,19 @@ public class FormInstanceService {
         formInstanceRepository.save(instance);
     }
 
+    public void delete(Long id) {
+        FormInstance instance = formInstanceRepository.findById(id)
+            .orElseThrow(() -> new RuntimeException("表单实例不存在"));
+        
+        if (instance.getStatus() == WorkflowStatus.IN_PROGRESS || 
+            instance.getStatus() == WorkflowStatus.PENDING) {
+            throw new RuntimeException("进行中的表单无法删除，请先取消或等待审批完成");
+        }
+        
+        instance.setIsDeleted(true);
+        formInstanceRepository.save(instance);
+    }
+
     private String generateInstanceNo() {
         String datePart = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
         String randomPart = String.format("%06d", (int) (Math.random() * 1000000));

@@ -242,4 +242,15 @@ public class FormInstanceController {
                 .body(ApiResponse.error(e.getMessage(), 400));
         }
     }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<ApiResponse<Void>> deleteFormInstance(@PathVariable Long id) {
+        try {
+            formInstanceService.delete(id);
+            return ResponseEntity.ok(ApiResponse.success("删除成功", null));
+        } catch (RuntimeException e) {
+            return ResponseEntity.badRequest()
+                .body(ApiResponse.error(e.getMessage(), 400));
+        }
+    }
 }

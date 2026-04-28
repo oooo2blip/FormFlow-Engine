@@ -1,8 +1,11 @@
 package com.formflow.controller;
 
 import com.formflow.dto.ApiResponse;
+import com.formflow.dto.ApprovalHistoryDTO;
+import com.formflow.entity.ApprovalHistory;
 import com.formflow.entity.User;
 import com.formflow.entity.WorkflowTask;
+import com.formflow.repository.ApprovalHistoryRepository;
 import com.formflow.repository.UserRepository;
 import com.formflow.service.WorkflowTaskService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,6 +22,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 @CrossOrigin(origins = "*", maxAge = 3600)
 @RestController
@@ -30,6 +34,9 @@ public class WorkflowTaskController {
 
     @Autowired
     private UserRepository userRepository;
+
+    @Autowired
+    private ApprovalHistoryRepository approvalHistoryRepository;
 
     @GetMapping("/pending")
     @PreAuthorize("hasAnyRole('APPROVER', 'ADMIN')")
@@ -201,5 +208,35 @@ public class WorkflowTaskController {
             return ResponseEntity.badRequest()
                 .body(ApiResponse.error(e.getMessage(), 400));
         }
+    }
+
+    @GetMapping("/history/{workflowInstanceId}")
+    @PreAuthorize("hasAnyRole('APPROVER', 'ADMIN', 'USER')")
+    public ResponseEntity<ApiResponse<List<ApprovalHistoryDTO>>> getApprovalHistoryByInstanceId(
+            @PathVariable Long workflowInstanceId) {
+        List<ApprovalHistory> histories = approvalHistoryRepository.findByInstanceIdOrderBySequence(workflowInstanceId);
+        List<ApprovalHistoryDTO> historyDTOs = histories.stream()
+            .map(ApprovalHistoryDTO::fromEntity)
+            .collect(Collectors.toList());
+        return ResponseEntity.ok(ApiResponse.success(historyDTOs));
+    }
+
+    @GetMapping("/{taskId}/history")
+    @PreAuthorize("hasAnyRole('APPROVER', 'ADMIN', 'USER')")
+    public ResponseEntity<ApiResponse<List<ApprovalHistoryDTO>>> getApprovalHistoryByTaskId(
+            @PathVariable Long taskId) {
+        return workflowTaskService.findById(taskId)
+            .map(task -> {
+                if (task.getWorkflowInstance() != null) {
+                    List<ApprovalHistory> histories = approvalHistoryRepository
+                        .findByInstanceIdOrderBySequence(task.getWorkflowInstance().getId());
+                    List<ApprovalHistoryDTO> historyDTOs = histories.stream()
+                        .map(ApprovalHistoryDTO::fromEntity)
+                        .collect(Collectors.toList());
+                    return ResponseEntity.ok(ApiResponse.success(historyDTOs));
+                }
+                return ResponseEntity.ok(ApiResponse.success(List.of()));
+            })
+            .orElse(ResponseEntity.notFound().build());
     }
 }
