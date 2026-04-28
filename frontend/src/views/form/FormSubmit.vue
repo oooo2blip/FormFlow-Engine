@@ -9,15 +9,15 @@
         style="width: 250px"
         prefix-icon="Search"
         @clear="loadTemplates"
-        @keyup.enter="searchTemplates"
+        @keyup.enter="loadTemplates"
       />
     </div>
     
     <el-tabs v-model="activeTab" type="border-card">
       <el-tab-pane label="全部" name="all">
-        <template v-if="filteredTemplates.length > 0">
+        <template v-if="displayTemplates.length > 0">
           <el-row :gutter="20">
-            <el-col :span="8" v-for="template in filteredTemplates" :key="template.id">
+            <el-col :span="8" v-for="template in displayTemplates" :key="template.id">
               <el-card class="shadow-sm hover:shadow-md transition-shadow cursor-pointer" @click="handleSubmit(template)">
                 <template #header>
                   <div class="flex items-center justify-between">
@@ -169,7 +169,8 @@ import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Search, Document, Edit, EditPen } from '@element-plus/icons-vue'
-import type { FormTemplate } from '@/types'
+import type { FormTemplate, ApiResponse } from '@/types'
+import { formTemplateApi } from '@/api/formTemplate'
 
 const router = useRouter()
 
@@ -177,8 +178,17 @@ const activeTab = ref('all')
 const searchKeyword = ref('')
 const templateDetailVisible = ref(false)
 const selectedTemplate = ref<FormTemplate | null>(null)
+const loading = ref(false)
 
 const templates = ref<FormTemplate[]>([])
+
+const handleApiError = (response: ApiResponse<any>): boolean => {
+  if (!response.success) {
+    ElMessage.error(response.message || '操作失败')
+    return false
+  }
+  return true
+}
 
 const categories = computed(() => {
   const cats = new Set<string>()
@@ -188,12 +198,12 @@ const categories = computed(() => {
   return Array.from(cats)
 })
 
-const filteredTemplates = computed(() => {
+const displayTemplates = computed(() => {
   let result = templates.value
   
   if (searchKeyword.value) {
     result = result.filter(t => 
-      t.name.includes(searchKeyword.value) ||
+      t.name?.includes(searchKeyword.value) ||
       t.code?.includes(searchKeyword.value) ||
       t.description?.includes(searchKeyword.value)
     )
@@ -203,7 +213,7 @@ const filteredTemplates = computed(() => {
 })
 
 const getTemplatesByCategory = (category: string) => {
-  return filteredTemplates.value.filter(t => t.category === category)
+  return displayTemplates.value.filter(t => t.category === category)
 }
 
 const getCategoryTagType = (category?: string): string => {
@@ -229,105 +239,19 @@ const getFieldTypeText = (type: string): string => {
   return map[type] || type
 }
 
-const loadTemplates = () => {
-  templates.value = [
-    {
-      id: 1,
-      name: '采购申请单',
-      code: 'PURCHASE_001',
-      description: '用于采购物资的申请单，包括物品名称、数量、预估金额等信息',
-      category: '采购',
-      fields: [
-        { id: 'f1', fieldName: 'itemName', label: '物品名称', type: 'TEXT', required: true },
-        { id: 'f2', fieldName: 'quantity', label: '数量', type: 'NUMBER', required: true },
-        { id: 'f3', fieldName: 'amount', label: '预估金额', type: 'NUMBER', required: true },
-        { id: 'f4', fieldName: 'reason', label: '采购原因', type: 'TEXT', required: false },
-        { id: 'f5', fieldName: 'urgency', label: '紧急程度', type: 'SELECT', required: true, options: [
-          { label: '紧急', value: 'urgent' },
-          { label: '一般', value: 'normal' },
-          { label: '低', value: 'low' }
-        ]}
-      ],
-      version: 2,
-      isEnabled: true,
-      isPublished: true,
-      createdAt: '2024-04-20T10:30:00',
-      updatedAt: '2024-04-25T14:20:00'
-    },
-    {
-      id: 2,
-      name: '差旅费报销单',
-      code: 'EXPENSE_001',
-      description: '用于差旅费用的报销，包括出差日期、目的地、费用明细等',
-      category: '报销',
-      fields: [
-        { id: 'f1', fieldName: 'startDate', label: '开始日期', type: 'DATE', required: true },
-        { id: 'f2', fieldName: 'endDate', label: '结束日期', type: 'DATE', required: true },
-        { id: 'f3', fieldName: 'destination', label: '目的地', type: 'TEXT', required: true },
-        { id: 'f4', fieldName: 'totalAmount', label: '总金额', type: 'NUMBER', required: true },
-        { id: 'f5', fieldName: 'attachment', label: '票据附件', type: 'FILE', required: true, multiple: true }
-      ],
-      version: 1,
-      isEnabled: true,
-      isPublished: true,
-      createdAt: '2024-04-18T09:00:00',
-      updatedAt: '2024-04-18T09:00:00'
-    },
-    {
-      id: 3,
-      name: '请假申请单',
-      code: 'LEAVE_001',
-      description: '用于员工请假申请，支持年假、病假、事假等多种类型',
-      category: '人事',
-      fields: [
-        { id: 'f1', fieldName: 'leaveType', label: '请假类型', type: 'SELECT', required: true, options: [
-          { label: '年假', value: 'annual' },
-          { label: '病假', value: 'sick' },
-          { label: '事假', value: 'personal' },
-          { label: '婚假', value: 'marriage' },
-          { label: '产假', value: 'maternity' }
-        ]},
-        { id: 'f2', fieldName: 'startDate', label: '开始日期', type: 'DATE', required: true },
-        { id: 'f3', fieldName: 'endDate', label: '结束日期', type: 'DATE', required: true },
-        { id: 'f4', fieldName: 'reason', label: '请假原因', type: 'TEXT', required: true },
-        { id: 'f5', fieldName: 'isEmergency', label: '是否紧急', type: 'RADIO', required: true, options: [
-          { label: '是', value: true },
-          { label: '否', value: false }
-        ]}
-      ],
-      version: 1,
-      isEnabled: true,
-      isPublished: true,
-      createdAt: '2024-04-15T16:30:00',
-      updatedAt: '2024-04-15T16:30:00'
-    },
-    {
-      id: 4,
-      name: '办公用品领用单',
-      code: 'SUPPLY_001',
-      description: '用于办公用品的领用申请',
-      category: '行政',
-      fields: [
-        { id: 'f1', fieldName: 'items', label: '领用物品', type: 'CHECKBOX', required: true, options: [
-          { label: '笔记本', value: 'notebook' },
-          { label: '笔', value: 'pen' },
-          { label: '文件夹', value: 'folder' },
-          { label: '打印纸', value: 'paper' },
-          { label: '其他', value: 'other' }
-        ]},
-        { id: 'f2', fieldName: 'quantity', label: '数量', type: 'NUMBER', required: true },
-        { id: 'f3', fieldName: 'reason', label: '领用说明', type: 'TEXT', required: false }
-      ],
-      version: 1,
-      isEnabled: true,
-      isPublished: true,
-      createdAt: '2024-04-10T10:00:00',
-      updatedAt: '2024-04-10T10:00:00'
+const loadTemplates = async () => {
+  loading.value = true
+  try {
+    const result = await formTemplateApi.getPublished()
+    if (handleApiError(result) && result.data) {
+      templates.value = result.data
     }
-  ]
-}
-
-const searchTemplates = () => {
+  } catch (error) {
+    console.error('加载模板列表失败:', error)
+    ElMessage.error('加载模板列表失败')
+  } finally {
+    loading.value = false
+  }
 }
 
 const handleSubmit = (template: FormTemplate) => {

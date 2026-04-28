@@ -12,11 +12,11 @@
         </div>
       </div>
       <div class="flex gap-2">
-        <el-button @click="handleSaveDraft">
+        <el-button @click="handleSaveDraft" :loading="saving">
           <el-icon><Save /></el-icon>
           保存草稿
         </el-button>
-        <el-button type="primary" @click="handleSubmit">
+        <el-button type="primary" @click="handleSubmit" :loading="submitting">
           <el-icon><Upload /></el-icon>
           提交审批
         </el-button>
@@ -129,7 +129,7 @@
       
       <template #footer>
         <el-button @click="submitConfirmVisible = false">取消</el-button>
-        <el-button type="primary" @click="doSubmit">确认提交</el-button>
+        <el-button type="primary" @click="doSubmit" :loading="submitting">确认提交</el-button>
       </template>
     </el-dialog>
   </div>
@@ -140,7 +140,9 @@ import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft, Save, Upload } from '@element-plus/icons-vue'
-import type { FormTemplate, FormField } from '@/types'
+import type { FormTemplate, FormField, ApiResponse } from '@/types'
+import { formTemplateApi } from '@/api/formTemplate'
+import { formInstanceApi } from '@/api/formInstance'
 import DynamicFormRenderer from '@/components/form/DynamicFormRenderer.vue'
 import dayjs from 'dayjs'
 
@@ -155,6 +157,9 @@ const formData = ref<Record<string, any>>({})
 const submitConfirmVisible = ref(false)
 const hasWorkflow = ref(false)
 const workflowNodes = ref<Array<{ id: string; type: string; name: string }>>([])
+const loading = ref(false)
+const saving = ref(false)
+const submitting = ref(false)
 
 const requiredFieldCount = computed(() => {
   return template.value?.fields?.filter(f => f.required).length || 0
@@ -163,6 +168,14 @@ const requiredFieldCount = computed(() => {
 const optionalFieldCount = computed(() => {
   return (template.value?.fields?.length || 0) - requiredFieldCount.value
 })
+
+const handleApiError = (response: ApiResponse<any>): boolean => {
+  if (!response.success) {
+    ElMessage.error(response.message || '操作失败')
+    return false
+  }
+  return true
+}
 
 const formatDate = (date?: string) => {
   if (!date) return '-'
@@ -184,123 +197,32 @@ const getNodeTypeText = (type: string): string => {
   return map[type] || type
 }
 
-const loadTemplate = (id: number) => {
-  const mockTemplate: FormTemplate = {
-    id: id,
-    name: '采购申请单',
-    code: 'PURCHASE_001',
-    description: '用于采购物资的申请单，包括物品名称、数量、预估金额等信息',
-    category: '采购',
-    fields: [
-      {
-        id: 'field_1',
-        fieldName: 'itemName',
-        label: '物品名称',
-        type: 'TEXT',
-        required: true,
-        placeholder: '请输入物品名称'
-      },
-      {
-        id: 'field_2',
-        fieldName: 'quantity',
-        label: '数量',
-        type: 'NUMBER',
-        required: true,
-        min: 1,
-        max: 10000,
-        defaultValue: 1
-      },
-      {
-        id: 'field_3',
-        fieldName: 'unit',
-        label: '单位',
-        type: 'SELECT',
-        required: true,
-        options: [
-          { label: '个', value: 'ge' },
-          { label: '台', value: 'tai' },
-          { label: '套', value: 'tao' },
-          { label: '箱', value: 'xiang' },
-          { label: '千克', value: 'kg' },
-          { label: '米', value: 'm' }
-        ],
-        defaultValue: 'ge'
-      },
-      {
-        id: 'field_4',
-        fieldName: 'unitPrice',
-        label: '单价（元）',
-        type: 'NUMBER',
-        required: true,
-        min: 0,
-        placeholder: '请输入预估单价'
-      },
-      {
-        id: 'field_5',
-        fieldName: 'totalAmount',
-        label: '预估总金额（元）',
-        type: 'NUMBER',
-        required: true,
-        min: 0,
-        placeholder: '请输入预估总金额'
-      },
-      {
-        id: 'field_6',
-        fieldName: 'urgency',
-        label: '紧急程度',
-        type: 'RADIO',
-        required: true,
-        options: [
-          { label: '紧急（需特批）', value: 'urgent' },
-          { label: '一般', value: 'normal' },
-          { label: '低', value: 'low' }
-        ],
-        defaultValue: 'normal'
-      },
-      {
-        id: 'field_7',
-        fieldName: 'expectedDate',
-        label: '期望到货日期',
-        type: 'DATE',
-        required: false,
-        placeholder: '请选择期望到货日期'
-      },
-      {
-        id: 'field_8',
-        fieldName: 'reason',
-        label: '采购原因',
-        type: 'TEXT',
-        required: false,
-        placeholder: '请简要说明采购原因'
-      },
-      {
-        id: 'field_9',
-        fieldName: 'attachment',
-        label: '相关附件',
-        type: 'FILE',
-        required: false,
-        multiple: true,
-        accept: '.pdf,.doc,.docx,.jpg,.png',
-        maxSize: 10,
-        placeholder: '可上传相关附件（如报价单、参考图片等）'
+const loadTemplate = async (id: number) => {
+  loading.value = true
+  try {
+    const result = await formTemplateApi.getById(id)
+    if (handleApiError(result) && result.data) {
+      template.value = result.data
+      
+      if (result.data.workflowDefinition) {
+        hasWorkflow.value = true
+        const nodes = result.data.workflowDefinition.nodes || []
+        workflowNodes.value = nodes.map((n: any) => ({
+          id: n.id?.toString() || '',
+          type: n.type || 'APPROVAL',
+          name: n.name || '审批节点'
+        }))
+      } else {
+        hasWorkflow.value = false
+        workflowNodes.value = []
       }
-    ],
-    version: 2,
-    isEnabled: true,
-    isPublished: true,
-    createdAt: '2024-04-20T10:30:00',
-    updatedAt: '2024-04-25T14:20:00'
+    }
+  } catch (error) {
+    console.error('加载模板失败:', error)
+    ElMessage.error('加载模板失败')
+  } finally {
+    loading.value = false
   }
-  
-  template.value = mockTemplate
-  
-  hasWorkflow.value = true
-  workflowNodes.value = [
-    { id: '1', type: 'START', name: '提交申请' },
-    { id: '2', type: 'APPROVAL', name: '部门主管审批' },
-    { id: '3', type: 'APPROVAL', name: '财务审批' },
-    { id: '4', type: 'END', name: '审批完成' }
-  ]
 }
 
 const handleBack = () => {
@@ -319,7 +241,27 @@ const handleSaveDraft = async () => {
     formData.value = data
   }
   
-  ElMessage.success('草稿保存成功')
+  if (!templateId.value) {
+    ElMessage.error('模板ID不存在')
+    return
+  }
+  
+  saving.value = true
+  try {
+    const result = await formInstanceApi.createDraft({
+      templateId: templateId.value,
+      formData: formData.value
+    })
+    
+    if (handleApiError(result)) {
+      ElMessage.success('草稿保存成功')
+    }
+  } catch (error) {
+    console.error('保存草稿失败:', error)
+    ElMessage.error('保存草稿失败')
+  } finally {
+    saving.value = false
+  }
 }
 
 const handleSubmit = async () => {
@@ -337,11 +279,31 @@ const handleSubmit = async () => {
   submitConfirmVisible.value = true
 }
 
-const doSubmit = () => {
-  submitConfirmVisible.value = false
+const doSubmit = async () => {
+  if (!templateId.value) {
+    ElMessage.error('模板ID不存在')
+    return
+  }
   
-  ElMessage.success('提交成功')
-  router.push('/my-forms')
+  submitConfirmVisible.value = false
+  submitting.value = true
+  
+  try {
+    const result = await formInstanceApi.submit({
+      templateId: templateId.value,
+      formData: formData.value
+    })
+    
+    if (handleApiError(result)) {
+      ElMessage.success('提交成功')
+      router.push('/my-forms')
+    }
+  } catch (error) {
+    console.error('提交失败:', error)
+    ElMessage.error('提交失败')
+  } finally {
+    submitting.value = false
+  }
 }
 
 watch(
