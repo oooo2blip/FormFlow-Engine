@@ -1,6 +1,9 @@
 package com.formflow.repository;
 
 import com.formflow.entity.User;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -28,4 +31,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     @Query("SELECT u FROM User u JOIN u.roles r WHERE r.roleType = 'APPROVER'")
     List<User> findAllApprovers();
+
+    @EntityGraph(attributePaths = {"roles", "department"})
+    Page<User> findAll(Pageable pageable);
 }
