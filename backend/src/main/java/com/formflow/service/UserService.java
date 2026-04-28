@@ -136,6 +136,26 @@ public class UserService {
         return userRepository.findAll(pageable);
     }
 
+    public Page<User> findAll(String keyword, String role, Pageable pageable) {
+        String roleType = null;
+        if (role != null && !role.isEmpty()) {
+            roleType = role.replace("ROLE_", "");
+        }
+        
+        boolean hasKeyword = keyword != null && !keyword.isEmpty();
+        boolean hasRole = roleType != null && !roleType.isEmpty();
+        
+        if (hasKeyword && hasRole) {
+            return userRepository.findByKeywordAndRoleType(keyword, roleType, pageable);
+        } else if (hasKeyword) {
+            return userRepository.findByKeyword(keyword, pageable);
+        } else if (hasRole) {
+            return userRepository.findByRoleType(roleType, pageable);
+        } else {
+            return userRepository.findAll(pageable);
+        }
+    }
+
     public List<User> findByDepartmentId(Long departmentId) {
         return userRepository.findByDepartmentId(departmentId);
     }

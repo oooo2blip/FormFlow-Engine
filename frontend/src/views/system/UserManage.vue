@@ -18,11 +18,11 @@
               placeholder="搜索用户名/姓名"
               clearable
               style="width: 200px"
-              @clear="loadUsers"
-              @keyup.enter="loadUsers"
+              @clear="handleSearch"
+              @keyup.enter="handleSearch"
             >
               <template #append>
-                <el-button :icon="Search" @click="loadUsers" />
+                <el-button :icon="Search" @click="handleSearch" />
               </template>
             </el-input>
             <el-select
@@ -30,7 +30,7 @@
               placeholder="角色筛选"
               clearable
               style="width: 120px"
-              @change="loadUsers"
+              @change="handleSearch"
             >
               <el-option label="管理员" value="ROLE_ADMIN" />
               <el-option label="审批人" value="ROLE_APPROVER" />
@@ -40,14 +40,14 @@
         </div>
       </template>
       
-      <el-table :data="displayUsers" style="width: 100%" v-loading="loading">
+      <el-table :data="users" style="width: 100%" v-loading="loading">
         <el-table-column prop="username" label="用户名" width="150" />
         <el-table-column prop="realName" label="姓名" width="120" />
         <el-table-column prop="email" label="邮箱" width="200" />
         <el-table-column prop="phone" label="手机号" width="130" />
         <el-table-column prop="departmentName" label="部门" width="150">
           <template #default="{ row }">
-            {{ row.department?.name || row.departmentName || '-' }}
+            {{ row.departmentName || '-' }}
           </template>
         </el-table-column>
         <el-table-column prop="roles" label="角色" width="180">
@@ -180,13 +180,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, onMounted } from 'vue'
 import type { FormInstance, FormRules } from 'element-plus'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Search } from '@element-plus/icons-vue'
 import type { User, Department, ApiResponse } from '@/types'
 import { userApi } from '@/api/user'
 import { departmentApi } from '@/api/department'
+import type { UserPageResponse } from '@/api/user'
 import dayjs from 'dayjs'
 
 const loading = ref(false)
@@ -245,23 +246,6 @@ const userRules: FormRules = {
   ]
 }
 
-const displayUsers = computed(() => {
-  let result = users.value
-  
-  if (searchKeyword.value) {
-    result = result.filter(u => 
-      u.username?.includes(searchKeyword.value) ||
-      u.realName?.includes(searchKeyword.value)
-    )
-  }
-  
-  if (searchRole.value) {
-    result = result.filter(u => u.roles.includes(searchRole.value))
-  }
-  
-  return result
-})
-
 const formatDate = (date: string) => {
   if (!date) return '-'
   return dayjs(date).format('YYYY-MM-DD HH:mm:ss')
@@ -296,14 +280,16 @@ const handleApiError = (response: ApiResponse<any>): boolean => {
 const loadUsers = async () => {
   loading.value = true
   try {
-    const result = await userApi.getList({
+    const result = await userApi.getPage({
+      page: currentPage.value - 1,
+      size: pageSize.value,
       keyword: searchKeyword.value || undefined,
       role: searchRole.value || undefined
     })
     
     if (handleApiError(result) && result.data) {
-      users.value = result.data
-      total.value = result.data.length
+      users.value = result.data.content
+      total.value = result.data.totalElements
     }
   } catch (error) {
     console.error('加载用户列表失败:', error)
@@ -311,6 +297,11 @@ const loadUsers = async () => {
   } finally {
     loading.value = false
   }
+}
+
+const handleSearch = () => {
+  currentPage.value = 1
+  loadUsers()
 }
 
 const loadDepartments = async () => {
@@ -406,12 +397,8 @@ const handleDelete = async (row: User) => {
     
     const result = await userApi.delete(row.id!)
     if (handleApiError(result)) {
-      const index = users.value.findIndex(u => u.id === row.id)
-      if (index > -1) {
-        users.value.splice(index, 1)
-        total.value--
-      }
       ElMessage.success('删除成功')
+      loadUsers()
     }
   } catch (error: any) {
     if (error !== 'cancel') {
@@ -437,19 +424,9 @@ const handleSubmit = async () => {
           })
           
           if (handleApiError(result)) {
-            const index = users.value.findIndex(u => u.id === userForm.id)
-            if (index > -1) {
-              users.value[index] = {
-                ...users.value[index],
-                realName: userForm.realName,
-                email: userForm.email,
-                phone: userForm.phone,
-                departmentId: userForm.departmentId || undefined,
-                roles: userForm.roles
-              }
-            }
             ElMessage.success('更新成功')
             dialogVisible.value = false
+            loadUsers()
           }
         } else {
           const result = await userApi.create({
@@ -463,10 +440,9 @@ const handleSubmit = async () => {
           })
           
           if (handleApiError(result) && result.data) {
-            users.value.unshift(result.data)
-            total.value++
             ElMessage.success('创建成功')
             dialogVisible.value = false
+            loadUsers()
           }
         }
       } catch (error) {

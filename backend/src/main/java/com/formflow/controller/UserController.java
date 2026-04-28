@@ -48,7 +48,7 @@ public class UserController {
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String role) {
         Pageable pageable = PageRequest.of(page, size, Sort.by("createdAt").descending());
-        Page<User> userPage = userService.findAll(pageable);
+        Page<User> userPage = userService.findAll(keyword, role, pageable);
         
         List<UserDTO> userDTOs = userPage.getContent().stream()
             .map(UserDTO::fromEntity)
